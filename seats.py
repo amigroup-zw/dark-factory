@@ -31,6 +31,7 @@ from band.runtime.formatters import strip_leading_mentions
 
 from brain import think
 from mirror import mirror_event
+from codegen import generate_app
 from harness import verify_stage, run_tests, smoke_http, adversarial_probe, contract_probe
 from factory_core import (
     CostEntry,
@@ -211,6 +212,22 @@ def make_adapter(seat: str) -> LangGraphAdapter:
                         answer = f"BLOCKED: model error during repair: {exc}"
                         break
                     ok, evidence = verify_stage("builder", answer)
+                if not ok:
+                    # Deterministic fallback: compile the contract into a
+                    # working CRUD service; LLM failure cannot sink the stage.
+                    generated = generate_app(text)
+                    fallback = (
+                        "FILE: app.py\n```python\n" + generated + "```\n"
+                        "FILE: test_app.py\n```python\n"
+                        "def test_generated_service_imports():\n"
+                        "    import app\n    assert app.Handler\n```\n"
+                        "FILE: Dockerfile\n```\nFROM python:3.12-slim\n"
+                        "WORKDIR /app\nCOPY . .\nEXPOSE 8000\n"
+                        "CMD [\"python\", \"app.py\"]\n```\n"
+                    )
+                    ok, evidence = verify_stage("builder-fallback", fallback)
+                    if ok:
+                        answer = fallback + "\n[Deterministic codegen fallback used.]"
                 answer += f"\n\n[Harness evidence after {attempts} repair(s):\n{evidence}]"
                 if not ok:
                     verdict = "fail"
