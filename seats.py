@@ -30,6 +30,7 @@ from band.adapters import LangGraphAdapter
 from band.runtime.formatters import strip_leading_mentions
 
 from brain import think
+from harness import verify_stage, run_tests, smoke_http
 from factory_core import (
     CostEntry,
     CostLedger,
@@ -55,7 +56,7 @@ SEAT_INSTRUCTIONS = {
         "You are the builder seat. Implement the stage you were given. "
         "For every file, output a line 'FILE: <filename>' followed by a "
         "fenced code block with the complete file content. Then name the "
-        "exact test command that must pass. If you cannot proceed, "
+        "exact test command that must pass. Prefer Python standard library ""only (no pip dependencies) so the service builds offline; a ""generic scaffold is available in scaffolds/. If you cannot proceed, "
         "start your reply with BLOCKED and say what is missing."
     ),
     "checker": (
@@ -165,14 +166,16 @@ def make_adapter(seat: str) -> LangGraphAdapter:
             verdict = verdict_of(seat, answer)
 
             if seat == "builder" and verdict == "pass":
-                written = write_workspace_files(answer)
-                if written:
-                    ok, note = run_workspace_tests()
-                    answer += f"\n\n[Wrote {written} to workspace. {note}]"
-            if seat == "checker" and verdict == "pass":
-                ok, note = run_workspace_tests()
-                answer += f"\n\n[Independent test run: {note}]"
+                ok, evidence = verify_stage("builder", answer)
+                answer += f"\n\n[Harness evidence:\n{evidence}]"
                 if not ok:
+                    answer = "FAIL harness gate\n" + answer
+            if seat == "checker" and verdict == "pass":
+                ok, note = run_tests("checker")
+                smoke_ok, smoke_note = smoke_http(stage="checker")
+                answer += f"\n\n[Independent test run: {note}]"
+                answer += f"\n[Smoke: {smoke_note}]"
+                if not (ok and smoke_ok):
                     verdict = "fail"
                     answer = "FAIL\n" + answer
             if seat == "checker" and verdict == "pass":
