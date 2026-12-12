@@ -256,7 +256,7 @@ def make_adapter(seat: str) -> LangGraphAdapter:
                 mentions = ["Itayi Mutare"]
             if seat == "planner" and text.strip().lower().startswith("job:"):
                 (ROOT / "contract.txt").write_text(text, encoding="utf-8")
-            mirror_event(seat, sender, answer)
+            mirror_event(seat, sender, answer, job_text=text)
             body = f"{answer}\n\n[{LEDGER.summary()}]"
             await send_message.ainvoke({"content": body, "mentions": mentions})
             return {"messages": []}
