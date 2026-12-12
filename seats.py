@@ -31,7 +31,7 @@ from band.runtime.formatters import strip_leading_mentions
 
 from brain import think
 from mirror import mirror_event
-from harness import verify_stage, run_tests, smoke_http, adversarial_probe
+from harness import verify_stage, run_tests, smoke_http, adversarial_probe, contract_probe
 from factory_core import (
     CostEntry,
     CostLedger,
@@ -215,7 +215,11 @@ def make_adapter(seat: str) -> LangGraphAdapter:
                 answer += f"\n[Smoke: {smoke_note}]"
                 adv_ok, adv_note = adversarial_probe(stage="checker")
                 answer += f"\n[Adversarial probe: {adv_note}]"
-                if not (ok and smoke_ok and adv_ok):
+                contract = (ROOT / "contract.txt")
+                job_text = contract.read_text() if contract.exists() else ""
+                con_ok, con_note = contract_probe(job_text, stage="checker")
+                answer += f"\n[Contract probe: {con_note}]"
+                if not (ok and smoke_ok and adv_ok and con_ok):
                     verdict = "fail"
                     answer = "FAIL\n" + answer
                 else:
@@ -243,6 +247,8 @@ def make_adapter(seat: str) -> LangGraphAdapter:
                     answer += "\n\n[Checker failed this stage 3 times; escalating to planner.]"
             if answer.strip().upper().startswith("DONE"):
                 mentions = ["Code Reviewer"]
+            if seat == "planner" and text.strip().lower().startswith("job:"):
+                (ROOT / "contract.txt").write_text(text, encoding="utf-8")
             mirror_event(seat, sender, answer)
             body = f"{answer}\n\n[{LEDGER.summary()}]"
             await send_message.ainvoke({"content": body, "mentions": mentions})

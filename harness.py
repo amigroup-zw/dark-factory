@@ -196,3 +196,60 @@ def adversarial_probe(port: int = 8766, stage: str = "") -> tuple[bool, str]:
             proc.wait(timeout=5)
         except Exception:
             proc.kill()
+
+
+def contract_endpoints(job_text: str) -> list[tuple[str, str]]:
+    """Extract METHOD /path pairs the job explicitly requires."""
+    found = re.findall(r"\b(GET|POST|PUT|PATCH|DELETE)\s+(/[\w/{}.-]+)", job_text)
+    seen, out = set(), []
+    for method, path in found:
+        path = re.sub(r"\{[^}]+\}", "1", path)
+        if (method, path) not in seen:
+            seen.add((method, path))
+            out.append((method, path))
+    return out
+
+
+def contract_probe(job_text: str, port: int = 8767,
+                   stage: str = "") -> tuple[bool, str]:
+    """Probe every endpoint the job names; none may 404/501/500
+    (except explicit missing-resource probes)."""
+    endpoints = contract_endpoints(job_text)
+    app = WORKSPACE / "app.py"
+    if not endpoints or not app.exists():
+        return True, "no contract endpoints to probe"
+    proc = subprocess.Popen(
+        [sys.executable, "app.py"], cwd=WORKSPACE,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        env={"PATH": "/usr/bin:/bin", "PORT": str(port)},
+    )
+    try:
+        import urllib.request, urllib.error
+        time.sleep(2)
+        notes, ok = [], True
+        for method, path in endpoints:
+            data = b'{"title":"probe","body":"probe","name":"probe","url":"https://example.com"}' if method in ("POST", "PUT", "PATCH") else None
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}{path}", data=data, method=method,
+                headers={"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=3) as r:
+                    notes.append(f"{method} {path} -> {r.status}")
+            except urllib.error.HTTPError as e:
+                notes.append(f"{method} {path} -> {e.code}")
+                if e.code in (404, 501) or e.code >= 500:
+                    # /notes/1 may legitimately 404 before creation order;
+                    # only fail hard on 501/500 or collection 404.
+                    if e.code != 404 or not re.search(r"/\d+$", path):
+                        ok = False
+            except Exception as exc:
+                notes.append(f"{method} {path} -> error {exc}")
+                ok = False
+        log_evidence(stage, "contract", ok, "; ".join(notes))
+        return ok, "; ".join(notes)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except Exception:
+            proc.kill()
