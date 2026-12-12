@@ -155,6 +155,7 @@ def make_adapter(seat: str) -> LangGraphAdapter:
 
     def graph_factory(band_tools):
         send_message = next(t for t in band_tools if t.name == "band_send_message")
+        send_event = next((t for t in band_tools if t.name == "band_send_event"), None)
 
         async def reply(state: MessagesState):
             if not state["messages"]:
@@ -166,10 +167,18 @@ def make_adapter(seat: str) -> LangGraphAdapter:
             seen = seen_file.read_text().split() if seen_file.exists() else []
             if digest in seen:
                 print(f"[{seat}] duplicate message, skipping", flush=True)
+                try:
+                    await send_message.ainvoke({"content": "Acknowledged (duplicate); no action for this seat.", "mentions": ["Itayi Mutare"]})
+                except Exception:
+                    pass
                 return {"messages": []}
             seen_file.write_text("\n".join(seen + [digest]))
             if not should_respond(seat, sender):
                 print(f"[{seat}] ignoring sender {sender!r}", flush=True)
+                try:
+                    await send_message.ainvoke({"content": f"Acknowledged; not this seat's stage.", "mentions": ["Itayi Mutare"]})
+                except Exception:
+                    pass
                 return {"messages": []}
             text = strip_leading_mentions(content).strip()
 
@@ -224,8 +233,6 @@ def make_adapter(seat: str) -> LangGraphAdapter:
                     answer = "FAIL\n" + answer
                 else:
                     answer = "PASS\n" + answer
-            if seat == "checker":
-                verdict = "pass"  # harness below decides; model text is narration
             if seat == "checker" and verdict == "pass":
                 ok, note = offline_container_check()
                 answer += f"\n\n[{note}]"
@@ -246,7 +253,7 @@ def make_adapter(seat: str) -> LangGraphAdapter:
                     mentions = ["Architect Lead"]
                     answer += "\n\n[Checker failed this stage 3 times; escalating to planner.]"
             if answer.strip().upper().startswith("DONE"):
-                mentions = ["Code Reviewer"]
+                mentions = ["Itayi Mutare"]
             if seat == "planner" and text.strip().lower().startswith("job:"):
                 (ROOT / "contract.txt").write_text(text, encoding="utf-8")
             mirror_event(seat, sender, answer)
