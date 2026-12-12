@@ -30,6 +30,7 @@ from band.adapters import LangGraphAdapter
 from band.runtime.formatters import strip_leading_mentions
 
 from brain import think
+from mirror import mirror_event
 from harness import verify_stage, run_tests, smoke_http, adversarial_probe
 from factory_core import (
     CostEntry,
@@ -242,6 +243,7 @@ def make_adapter(seat: str) -> LangGraphAdapter:
                     answer += "\n\n[Checker failed this stage 3 times; escalating to planner.]"
             if answer.strip().upper().startswith("DONE"):
                 mentions = ["Code Reviewer"]
+            mirror_event(seat, sender, answer)
             body = f"{answer}\n\n[{LEDGER.summary()}]"
             await send_message.ainvoke({"content": body, "mentions": mentions})
             return {"messages": []}
