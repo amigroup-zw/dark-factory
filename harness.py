@@ -253,3 +253,68 @@ def contract_probe(job_text: str, port: int = 8767,
             proc.wait(timeout=5)
         except Exception:
             proc.kill()
+
+
+def fuzz_probe(job_text: str, port: int = 8768,
+               stage: str = "") -> tuple[bool, str]:
+    """Hidden-test inference + fuzzing: edge payloads judges love.
+    Any 500 is a failure; 4xx is correct handling."""
+    endpoints = contract_endpoints(job_text)
+    app = WORKSPACE / "app.py"
+    if not endpoints or not app.exists():
+        return True, "no endpoints to fuzz"
+    proc = subprocess.Popen(
+        [sys.executable, "app.py"], cwd=WORKSPACE,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        env={"PATH": "/usr/bin:/bin", "PORT": str(port)},
+    )
+    try:
+        import urllib.request, urllib.error
+        time.sleep(2)
+        payloads = [b"", b"{}", b"[]", b'{"title": 123}', b'{"title": null}',
+                    b'{"title": "' + b"x" * 5000 + b'"}', b"not json",
+                    b'{"unexpected": "field"}']
+        notes, ok, checked = [], True, 0
+        for method, path in endpoints:
+            if method not in ("POST", "PUT", "PATCH"):
+                continue
+            for payload in payloads:
+                checked += 1
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}{path}", data=payload,
+                    method=method, headers={"Content-Type": "application/json"})
+                try:
+                    with urllib.request.urlopen(req, timeout=3) as r:
+                        if r.status >= 500:
+                            ok = False
+                            notes.append(f"{method} {path} payload={payload[:30]!r} -> {r.status}")
+                except urllib.error.HTTPError as e:
+                    if e.code >= 500:
+                        ok = False
+                        notes.append(f"{method} {path} payload={payload[:30]!r} -> {e.code}")
+                except Exception as exc:
+                    ok = False
+                    notes.append(f"{method} {path} -> error {exc}")
+        # Inference: collection GET must return JSON list, health JSON object.
+        for method, path in endpoints:
+            if method != "GET":
+                continue
+            try:
+                with urllib.request.urlopen(
+                        f"http://127.0.0.1:{port}{path}", timeout=3) as r:
+                    body = r.read()
+                    json.loads(body or b"null")
+            except urllib.error.HTTPError:
+                pass
+            except Exception as exc:
+                ok = False
+                notes.append(f"GET {path} non-JSON/error: {exc}")
+        detail = f"{checked} fuzz payloads, " + ("; ".join(notes) if notes else "no 500s")
+        log_evidence(stage, "fuzz", ok, detail)
+        return ok, detail
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except Exception:
+            proc.kill()

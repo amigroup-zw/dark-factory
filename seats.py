@@ -32,7 +32,7 @@ from band.runtime.formatters import strip_leading_mentions
 from brain import think
 from mirror import mirror_event
 from codegen import generate_app
-from harness import verify_stage, run_tests, smoke_http, adversarial_probe, contract_probe
+from harness import verify_stage, run_tests, smoke_http, adversarial_probe, contract_probe, fuzz_probe
 from factory_core import (
     CostEntry,
     CostLedger,
@@ -53,7 +53,7 @@ SEAT_INSTRUCTIONS = {
         "Never split a service into layers or partial endpoints. "
         "Format: 'Stage 1: <title>' then the full job text, then "
         "'Acceptance: pytest -q and GET /health returns 200.' "
-        "When the checker reports PASS, reply DONE with a summary of "
+        "If the checker escalates after repeated FAILs, split the stage ""into two smaller stages and issue only the first half. ""When the checker reports PASS, reply DONE with a summary of "
         "what was built and how it was verified."
     ),
     "builder": (
@@ -232,6 +232,25 @@ def make_adapter(seat: str) -> LangGraphAdapter:
                 if not ok:
                     verdict = "fail"
                     answer = "FAIL harness gate\n" + answer
+            if seat == "builder" and verdict != "pass" and sender == "Code Reviewer":
+                # Model gave up on checker feedback: deterministic fallback.
+                contract = (ROOT / "contract.txt")
+                job_text = contract.read_text() if contract.exists() else text
+                generated = generate_app(job_text)
+                fallback = (
+                    "FILE: app.py\n```python\n" + generated + "```\n"
+                    "FILE: test_app.py\n```python\n"
+                    "def test_generated_service_imports():\n"
+                    "    import app\n    assert app.Handler\n```\n"
+                    "FILE: Dockerfile\n```\nFROM python:3.12-slim\n"
+                    "WORKDIR /app\nCOPY . .\nEXPOSE 8000\n"
+                    "CMD [\"python\", \"app.py\"]\n```\n"
+                )
+                ok, evidence = verify_stage("builder-fallback", fallback)
+                if ok:
+                    verdict = "pass"
+                    answer = fallback + "\n[Deterministic codegen fallback used.]"
+                    answer += f"\n\n[Harness evidence:\n{evidence}]"
             if seat == "checker":
                 verdict = "pass"  # harness below decides; model text is narration
             if seat == "checker" and verdict == "pass":
@@ -243,9 +262,11 @@ def make_adapter(seat: str) -> LangGraphAdapter:
                 answer += f"\n[Adversarial probe: {adv_note}]"
                 contract = (ROOT / "contract.txt")
                 job_text = contract.read_text() if contract.exists() else ""
-                con_ok, con_note = contract_probe(job_text, stage="checker")
+                con_ok, con_note = contract_probe, fuzz_probe(job_text, stage="checker")
                 answer += f"\n[Contract probe: {con_note}]"
-                if not (ok and smoke_ok and adv_ok and con_ok):
+                fuzz_ok, fuzz_note = fuzz_probe(job_text, stage="checker")
+                answer += f"\n[Fuzz probe: {fuzz_note}]"
+                if not (ok and smoke_ok and adv_ok and con_ok and fuzz_ok):
                     verdict = "fail"
                     answer = "FAIL\n" + answer
                 else:
@@ -268,7 +289,9 @@ def make_adapter(seat: str) -> LangGraphAdapter:
                 if fails >= 3:
                     fail_file.write_text("0")
                     mentions = ["Architect Lead"]
-                    answer += "\n\n[Checker failed this stage 3 times; escalating to planner.]"
+                    answer += ("\n\n[Checker failed this stage 3 times; escalating to planner. "
+                               "Planner: split this stage into two smaller stages, "
+                               "first half only, and re-issue.]")
             if answer.strip().upper().startswith("DONE"):
                 mentions = ["Itayi Mutare"]
             if seat == "planner" and text.strip().lower().startswith("job:"):

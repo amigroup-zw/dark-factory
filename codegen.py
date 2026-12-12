@@ -92,7 +92,8 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b"{{}}"
         try:
-            return json.loads(raw or b"{{}}")
+            parsed = json.loads(raw or b"{{}}")
+            return parsed if isinstance(parsed, dict) else {{}}
         except json.JSONDecodeError:
             return {{}}
     def _handle(self, method):
@@ -100,6 +101,15 @@ class Handler(BaseHTTPRequestHandler):
         path, query = parsed.path, parse_qs(parsed.query)
         if path == "/health":
             return self._send(200, {{"status": "ok"}})
+        if path == "/search":
+            q = (query.get("q") or [""])[0].lower()
+            results = []
+            with db() as conn:
+                for table in {list(resources)!r}:
+                    for row in conn.execute(f"SELECT * FROM {{table}}").fetchall():
+                        if q in json.dumps(dict(row)).lower():
+                            results.append(dict(row))
+            return self._send(200, results)
 {routes_code}
         return self._send(404, {{"error": "not found"}})
     def do_GET(self): self._handle("GET")
