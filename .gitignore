@@ -1,0 +1,11 @@
+agent_config.yaml
+.env
+.venv/
+__pycache__/
+cost_ledger.jsonl
+workspace/
+.seen-*.txt
+.checker-fails.txt
+cost_ledger.jsonl
+workspace/
+__pycache__/

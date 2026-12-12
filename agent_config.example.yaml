@@ -1,0 +1,21 @@
+# Copy to agent_config.yaml and fill in from the BAND web app.
+# agent_config.yaml holds API keys and must never be committed.
+
+planner:
+  agent_id: "<Planner Agent ID>"
+  api_key: "<Planner Agent API key>"
+
+builder:
+  agent_id: "<Builder Agent ID>"
+  api_key: "<Builder Agent API key>"
+
+checker:
+  agent_id: "<Checker Agent ID>"
+  api_key: "<Checker Agent API key>"
+
+driver:
+  agent_id: "<Driver Agent ID>"
+  api_key: "<Driver Agent API key>"
+
+room:
+  room_id: "<room ID>"
