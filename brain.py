@@ -58,6 +58,38 @@ async def think(system_prompt: str, user_text: str) -> tuple[str, str, int, int]
             except Exception as exc:  # fall through to OpenCode
                 errors.append(f"gemini: {exc}")
 
+        # Free-provider pool: OpenAI-compatible free tiers. Each key is
+        # optional; the chain uses whichever are configured, in order.
+        pool = [
+            ("groq", "https://api.groq.com/openai/v1/chat/completions",
+             os.environ.get("GROQ_API_KEY", ""),
+             os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")),
+            ("sambanova", "https://api.sambanova.ai/v1/chat/completions",
+             os.environ.get("SAMBANOVA_API_KEY", ""),
+             os.environ.get("SAMBANOVA_MODEL", "Meta-Llama-3.3-70B-Instruct")),
+            ("openrouter", "https://openrouter.ai/api/v1/chat/completions",
+             os.environ.get("OPENROUTER_API_KEY", ""),
+             os.environ.get("OPENROUTER_MODEL", "openrouter/free")),
+        ]
+        for name, url, key, model in pool:
+            if not key:
+                continue
+            try:
+                r = await client.post(
+                    url, headers={"Authorization": f"Bearer {key}"},
+                    json={"model": model, "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_text}]})
+                r.raise_for_status()
+                data = r.json()
+                usage = data.get("usage", {})
+                return (data["choices"][0]["message"]["content"],
+                        f"{name}/{model}",
+                        usage.get("prompt_tokens", 0),
+                        usage.get("completion_tokens", 0))
+            except Exception as exc:
+                errors.append(f"{name}: {exc}")
+
         opencode_key = os.environ.get("OPENCODE_API_KEY", "")
         if opencode_key:
             for model in dict.fromkeys(OPENCODE_MODELS):
