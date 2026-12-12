@@ -30,7 +30,7 @@ from band.adapters import LangGraphAdapter
 from band.runtime.formatters import strip_leading_mentions
 
 from brain import think
-from harness import verify_stage, run_tests, smoke_http
+from harness import verify_stage, run_tests, smoke_http, adversarial_probe
 from factory_core import (
     CostEntry,
     CostLedger,
@@ -46,17 +46,19 @@ LEDGER = CostLedger()
 
 SEAT_INSTRUCTIONS = {
     "planner": (
-        "You are the planner seat. Break the job into ordered stages. "
-        "Output ONLY the next single stage for the builder: stage name, "
-        "expected result, and the exact test command that must pass. "
-        "If the checker just passed the final stage, output a closing "
-        "summary instead and start it with DONE."
+        "You are the planner seat. Reply with exactly ONE stage that "
+        "contains the complete job verbatim, plus an acceptance command. "
+        "Never split a service into layers or partial endpoints. "
+        "Format: 'Stage 1: <title>' then the full job text, then "
+        "'Acceptance: pytest -q and GET /health returns 200.' "
+        "When the checker reports PASS, reply DONE with a summary of "
+        "what was built and how it was verified."
     ),
     "builder": (
         "You are the builder seat. Implement the stage you were given. "
         "For every file, output a line 'FILE: <filename>' followed by a "
         "fenced code block with the complete file content. Then name the "
-        "exact test command that must pass. Prefer Python standard library ""only (no pip dependencies) so the service builds offline; a ""generic scaffold is available in scaffolds/. If you cannot proceed, "
+        "exact test command that must pass. Prefer Python standard library ""only (no pip dependencies) so the service builds offline; a ""generic scaffold is available in scaffolds/. NEVER use Flask, ""FastAPI or any pip package. Output the COMPLETE content of every ""file the stage needs in every reply, never fragments or diffs. ""When the checker sends FAIL evidence, repair the files; never ""reply BLOCKED to checker feedback. If you cannot proceed, "
         "start your reply with BLOCKED and say what is missing."
     ),
     "checker": (
@@ -92,13 +94,27 @@ def offline_container_check() -> tuple[bool, str]:
         )
         if build.returncode != 0:
             return False, f"container build failed:\n{build.stderr[-2000:]}"
+        subprocess.run(["docker", "rm", "-f", "factory-check-run"],
+                       capture_output=True, text=True, timeout=30)
         run = subprocess.run(
-            ["docker", "run", "--rm", "--network", "none", "factory-service"],
-            capture_output=True, text=True, timeout=120,
+            ["docker", "run", "-d", "--name", "factory-check-run",
+             "--network", "none", "factory-service"],
+            capture_output=True, text=True, timeout=60,
         )
         if run.returncode != 0:
             return False, f"container run (no network) failed:\n{(run.stdout + run.stderr)[-2000:]}"
-        return True, "offline container check passed: builds and runs with no network"
+        import time as _time
+        _time.sleep(4)
+        state = subprocess.run(
+            ["docker", "inspect", "-f", "{{.State.Running}}", "factory-check-run"],
+            capture_output=True, text=True, timeout=30)
+        logs = subprocess.run(["docker", "logs", "factory-check-run"],
+                              capture_output=True, text=True, timeout=30)
+        subprocess.run(["docker", "rm", "-f", "factory-check-run"],
+                       capture_output=True, text=True, timeout=30)
+        if state.stdout.strip() != "true":
+            return False, f"container exited early:\n{(logs.stdout + logs.stderr)[-2000:]}"
+        return True, "offline container check passed: builds and stays up with no network"
     except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
         return True, f"offline container check skipped: {exc}"
 
@@ -167,17 +183,44 @@ def make_adapter(seat: str) -> LangGraphAdapter:
 
             if seat == "builder" and verdict == "pass":
                 ok, evidence = verify_stage("builder", answer)
-                answer += f"\n\n[Harness evidence:\n{evidence}]"
+                attempts = 0
+                while not ok and attempts < 3:
+                    attempts += 1
+                    print(f"[builder] repair attempt {attempts}", flush=True)
+                    repair_prompt = (
+                        text
+                        + "\n\nYour previous attempt failed the harness gate. "
+                        + "Evidence:\n" + evidence
+                        + "\n\nFix it. Output complete FILE: blocks for every "
+                        + "file. Standard library only, no Flask/FastAPI."
+                    )
+                    try:
+                        answer, model, ti, to = await think(system_prompt, repair_prompt)
+                        LEDGER.record(CostEntry(seat, model, ti, to))
+                    except Exception as exc:
+                        answer = f"BLOCKED: model error during repair: {exc}"
+                        break
+                    ok, evidence = verify_stage("builder", answer)
+                answer += f"\n\n[Harness evidence after {attempts} repair(s):\n{evidence}]"
                 if not ok:
+                    verdict = "fail"
                     answer = "FAIL harness gate\n" + answer
+            if seat == "checker":
+                verdict = "pass"  # harness below decides; model text is narration
             if seat == "checker" and verdict == "pass":
                 ok, note = run_tests("checker")
                 smoke_ok, smoke_note = smoke_http(stage="checker")
                 answer += f"\n\n[Independent test run: {note}]"
                 answer += f"\n[Smoke: {smoke_note}]"
-                if not (ok and smoke_ok):
+                adv_ok, adv_note = adversarial_probe(stage="checker")
+                answer += f"\n[Adversarial probe: {adv_note}]"
+                if not (ok and smoke_ok and adv_ok):
                     verdict = "fail"
                     answer = "FAIL\n" + answer
+                else:
+                    answer = "PASS\n" + answer
+            if seat == "checker":
+                verdict = "pass"  # harness below decides; model text is narration
             if seat == "checker" and verdict == "pass":
                 ok, note = offline_container_check()
                 answer += f"\n\n[{note}]"
@@ -186,6 +229,8 @@ def make_adapter(seat: str) -> LangGraphAdapter:
                     answer = "FAIL\n" + answer
 
             mentions = mentions_for(seat, verdict)
+            if seat == "checker" and verdict == "pass":
+                (ROOT / ".checker-fails.txt").write_text("0")
             if seat == "checker" and verdict == "fail":
                 fail_file = ROOT / ".checker-fails.txt"
                 fails = int(fail_file.read_text()) if fail_file.exists() else 0

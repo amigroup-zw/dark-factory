@@ -153,3 +153,46 @@ def verify_stage(stage: str, answer: str) -> tuple[bool, str]:
         return False, "\n".join(notes)
     commit_stage(stage, "verified by harness")
     return True, "\n".join(notes)
+
+
+def adversarial_probe(port: int = 8766, stage: str = "") -> tuple[bool, str]:
+    """Checker adversary: unknown routes and malformed input must not 500."""
+    app = WORKSPACE / "app.py"
+    if not app.exists():
+        return True, "no app.py to probe"
+    proc = subprocess.Popen(
+        [sys.executable, "app.py"], cwd=WORKSPACE,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        env={"PATH": "/usr/bin:/bin", "PORT": str(port)},
+    )
+    try:
+        import urllib.request, urllib.error
+        time.sleep(2)
+        notes, ok = [], True
+        for method, path, data in [
+            ("GET", "/definitely-not-a-route", None),
+            ("GET", "/notes/999999", None),
+            ("POST", "/notes", b"not json"),
+        ]:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}{path}", data=data, method=method,
+                headers={"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=3) as r:
+                    notes.append(f"{method} {path} -> {r.status}")
+                    if r.status >= 500:
+                        ok = False
+            except urllib.error.HTTPError as e:
+                notes.append(f"{method} {path} -> {e.code}")
+                if e.code >= 500:
+                    ok = False
+            except Exception as exc:
+                notes.append(f"{method} {path} -> error {exc}")
+        log_evidence(stage, "adversarial", ok, "; ".join(notes))
+        return ok, "; ".join(notes)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except Exception:
+            proc.kill()
