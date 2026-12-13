@@ -66,7 +66,7 @@ async def think(system_prompt: str, user_text: str) -> tuple[str, str, int, int]
              os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")),
             ("sambanova", "https://api.sambanova.ai/v1/chat/completions",
              os.environ.get("SAMBANOVA_API_KEY", ""),
-             os.environ.get("SAMBANOVA_MODEL", "Meta-Llama-3.3-70B-Instruct")),
+             os.environ.get("SAMBANOVA_MODEL", "gpt-oss-120b")),
             ("openrouter", "https://openrouter.ai/api/v1/chat/completions",
              os.environ.get("OPENROUTER_API_KEY", ""),
              os.environ.get("OPENROUTER_MODEL", "openrouter/free")),
