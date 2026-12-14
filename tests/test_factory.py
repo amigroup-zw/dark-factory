@@ -44,3 +44,30 @@ def test_cost_ledger(tmp_path):
     summary = ledger.summary()
     assert "$0.0140" in summary
     assert (tmp_path / "ledger.jsonl").exists()
+
+
+def test_contract_extraction_and_gaps():
+    from contract import checklist, coverage_gaps, endpoints, error_codes
+    job = ("POST /widgets {name} -> 201. GET /widgets/{id}. "
+           "Unknown widget is 404 `widget_missing`. Bad body is 422 `validation_failed`.")
+    assert ("POST", "/widgets") in endpoints(job)
+    assert "widget_missing" in error_codes(job)
+    assert "validation_failed" in error_codes(job)
+    assert "checklist" in checklist(job).lower()
+    gaps = coverage_gaps(job, "POST /widgets tested, validation_failed seen")
+    assert any("widget_missing" in g for g in gaps)
+
+
+def test_scaffold_is_threaded_and_durable():
+    scaffold = (ROOT / "scaffolds" / "app.py").read_text()
+    assert "ThreadingHTTPServer" in scaffold
+    assert "journal_mode=WAL" in scaffold
+    assert "synchronous=FULL" in scaffold
+    assert "retry_keys" in scaffold
+
+
+def test_generated_service_is_threaded():
+    from codegen import generate_app
+    app = generate_app('POST /notes {"title": "x"} GET /notes')
+    assert "ThreadingHTTPServer" in app
+    assert "journal_mode=WAL" in app

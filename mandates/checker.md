@@ -18,3 +18,9 @@ A pass goes to the planner with the test output as evidence. A fail goes back to
 - The test cannot be run in this environment. It says so plainly instead of passing the stage on trust.
 - The change touches files outside the stage's scope. It flags the extra change even if the test passes.
 - The result works only because of a manual step that is not written down. It fails the stage until the step is part of the build.
+
+## Working rules
+
+- Check the specification section by section for behaviour no sample check asked about. A green sample run alone is not evidence a stage is complete.
+- When the specification requires it, verification includes concurrent requests within the stated time budget, state surviving a hard restart, repeated requests replaying safely, caller permissions, and strict rejection of malformed or over-specified input.
+- A named behaviour with no test or probe is reported as a coverage gap, not passed over in silence.

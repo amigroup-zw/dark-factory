@@ -41,6 +41,8 @@ deduplicated.
   building/running in a clean container with `--network none`.
 - **Adaptive splitting** — repeated checker failure escalates to the planner
   with an instruction to halve the stage rather than retry the same shape.
+- **Contract checklist** — the job text is parsed into named endpoints, error codes and sections; the planner attaches it to the handoff and the checker reports any named behaviour no test or probe exercised.
+- **Generic probes** — black-box checks for properties stateful specs keep requiring: 50 concurrent requests inside a 1-second budget, state surviving a hard kill and restart, repeated requests replaying under a retry key (and key reuse with a different request conflicting), unknown callers refused, malformed or over-specified bodies rejected. A rehearsal on an invented service caught the default listen backlog stalling concurrent bursts; the scaffold and code generator now use a deep backlog, threaded serving, and WAL with full sync.
 - **Evidence bundle** — every run emits `EVIDENCE.md`: the job, harness
   evidence, cost ledger, delivered files.
 - **Cost ledger** — appended to every seat reply, so a finished run states

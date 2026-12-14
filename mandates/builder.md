@@ -18,3 +18,9 @@ The finished stage goes to the checker as one message. The message lists the fil
 - Making the stage pass would require changing work outside the stage's scope. It reports the conflict to the planner instead of expanding the change.
 - A dependency, credential or service the stage needs is unavailable. It reports what is missing and stops, rather than faking the result.
 - The same test fails after two fix attempts. It hands the stage back with the failure output and what was tried.
+
+## Working rules
+
+- Build to the written specification, not to sample checks. Before handing over, re-read the specification for behaviour the samples did not ask about.
+- When the specification requires it, the work handles concurrent requests, state surviving a hard restart, repeated requests replaying safely, caller permissions, and strict rejection of malformed or over-specified input.
+- The handover names the exact committed revision, so the checker verifies the same code that was handed over.

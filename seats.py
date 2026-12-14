@@ -33,6 +33,8 @@ from brain import think
 from mirror import mirror_event
 from codegen import generate_app
 from harness import verify_stage, run_tests, smoke_http, adversarial_probe, contract_probe, fuzz_probe
+from probes import workspace_probes
+from contract import checklist, coverage_gaps
 from factory_core import (
     CostEntry,
     CostLedger,
@@ -61,13 +63,24 @@ SEAT_INSTRUCTIONS = {
         "For every file, output a line 'FILE: <filename>' followed by a "
         "fenced code block with the complete file content. Then name the "
         "exact test command that must pass. Prefer Python standard library ""only (no pip dependencies) so the service builds offline; a ""generic scaffold is available in scaffolds/. NEVER use Flask, ""FastAPI or any pip package. Output the COMPLETE content of every ""file the stage needs in every reply, never fragments or diffs. ""When the checker sends FAIL evidence, repair the files; never ""reply BLOCKED to checker feedback. If you cannot proceed, "
-        "start your reply with BLOCKED and say what is missing."
+        "start your reply with BLOCKED and say what is missing. "
+        "Build to the written spec, not to any sample checks: re-read "
+        "the spec for behaviour the samples never ask about. When the "
+        "spec requires it, handle concurrent requests, state surviving "
+        "a hard restart, repeated requests replaying safely, caller "
+        "permissions, strict rejection of malformed or over-specified "
+        "input, and exact ordering/pagination. Include a Dockerfile "
+        "and RUN.md so the service builds and starts with no manual "
+        "setup and no outbound network at run time, plus tests that "
+        "exercise every named endpoint and error code."
     ),
     "checker": (
         "You are the checker seat. Verify the builder's stage against the "
         "expected result. Start your reply with PASS or FAIL on its own "
         "line, then give evidence: what you checked and what you found. "
-        "Never trust the builder's summary alone."
+        "Never trust the builder's summary alone. Check the spec "
+        "section by section for behaviour no sample check asked about; "
+        "a green sample run is not evidence a stage is complete."
     ),
 }
 
@@ -262,11 +275,16 @@ def make_adapter(seat: str) -> LangGraphAdapter:
                 answer += f"\n[Adversarial probe: {adv_note}]"
                 contract = (ROOT / "contract.txt")
                 job_text = contract.read_text() if contract.exists() else ""
-                con_ok, con_note = contract_probe, fuzz_probe(job_text, stage="checker")
+                con_ok, con_note = contract_probe(job_text, stage="checker")
                 answer += f"\n[Contract probe: {con_note}]"
                 fuzz_ok, fuzz_note = fuzz_probe(job_text, stage="checker")
                 answer += f"\n[Fuzz probe: {fuzz_note}]"
-                if not (ok and smoke_ok and adv_ok and con_ok and fuzz_ok):
+                conc_ok, conc_note = workspace_probes(stage="checker")
+                answer += f"\n[Concurrency probe: {conc_note}]"
+                gaps = coverage_gaps(job_text, answer) if job_text else []
+                if gaps:
+                    answer += "\n[Coverage gaps: " + "; ".join(gaps[:20]) + "]"
+                if not (ok and smoke_ok and adv_ok and con_ok and fuzz_ok and conc_ok):
                     verdict = "fail"
                     answer = "FAIL\n" + answer
                 else:
@@ -296,6 +314,7 @@ def make_adapter(seat: str) -> LangGraphAdapter:
                 mentions = ["Itayi Mutare"]
             if seat == "planner" and text.strip().lower().startswith("job:"):
                 (ROOT / "contract.txt").write_text(text, encoding="utf-8")
+                answer += "\n\n[" + checklist(text) + "]"
             mirror_event(seat, sender, answer, job_text=text)
             body = f"{answer}\n\n[{LEDGER.summary()}]"
             await send_message.ainvoke({"content": body, "mentions": mentions})

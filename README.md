@@ -23,7 +23,7 @@ deterministic code decides whether it is done.
 5. The checker does not opine. Its PASS is computed: pytest, smoke checks,
    an adversarial probe, a contract probe of every named endpoint, fuzzing
    of every write endpoint with edge payloads (any 500 = FAIL), and an
-   offline clean-container gate (`--network none`).
+   offline clean-container gate (`--network none`), a 50-way concurrency/latency probe, and coverage gaps: behaviours named in the job that no test or probe exercised.
 6. A failed stage loops back with findings (capped, then escalated to the
    planner to split the stage). Only a computed PASS closes the job.
 7. Every seat reply carries a running cost ledger, and each run emits an
@@ -85,7 +85,9 @@ scripts/offline_check.sh                 # clean container, no network
 | `brain.py` | Pooled small-model brain with provider fallback |
 | `harness.py` | Writes builder files, runs pytest/smoke, self-repair loop |
 | `codegen.py` | Deterministic contract-to-service generator (zero-LLM floor) |
-| `factory_core.py` | Contract parsing, checker probes, fuzzing, verdict logic |
+| `factory_core.py` | Routing, verdicts, cost ledger |
+| `contract.py` | Spec-to-checklist extraction; coverage-gap reporting |
+| `probes.py` | Generic black-box probes: concurrency/latency, hard-kill persistence, request replay, caller refusal, strict validation |
 | `evidence_bundle.py` | Builds the per-run `EVIDENCE.md` |
 | `check_mandate.py` | Lints mandates for task-specific detail |
 | `mandates/` | Generic standing instruction per seat |
