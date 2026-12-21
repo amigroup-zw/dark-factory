@@ -1,0 +1,78 @@
+{
+  "room": {
+    "platform": "Band Desktop",
+    "title": "New Session (default)",
+    "created": "2026-12-20T15:22:00+01:00",
+    "recording": "OBS continuous from before Stage 1 dispatch (2026-12-20 15:22 CET); video cut pending at pack time"
+  },
+  "seats": [
+    {
+      "name": "Factory Lead",
+      "handle": "@eng.mutare/factory-lead",
+      "harness": "Band Desktop (OpenCode, This Device)",
+      "model": "OpenCode default",
+      "mandate": "mandates/factory-lead.md"
+    },
+    {
+      "name": "Factory Builder",
+      "handle": "@eng.mutare/factory-builder",
+      "harness": "Band Desktop (OpenCode, This Device)",
+      "model": "OpenCode default",
+      "mandate": "mandates/factory-builder.md"
+    },
+    {
+      "name": "Factory Checker",
+      "handle": "@eng.mutare/factory-checker",
+      "harness": "Band Desktop (OpenCode, This Device)",
+      "model": "OpenCode default",
+      "mandate": "mandates/factory-checker.md"
+    }
+  ],
+  "timeline": [
+    {
+      "at": "2026-12-20T15:28+01:00",
+      "event": "Stage 1 dispatched to Factory Lead (only human task input for the stage)"
+    },
+    {
+      "at": "2026-12-20T18:44+01:00",
+      "event": "One minimal progress nudge after >3h silent-reasoning stall (no spec steering)"
+    },
+    {
+      "at": "2026-12-21T02:48+01:00",
+      "event": "Stage 1 closed PASS by Lead, final commit b4f4fc3, 63 pytest, Checker docker --network none /health 200, defect found/fixed/re-verified"
+    },
+    {
+      "at": "2026-12-21T08:11+01:00",
+      "event": "Stage 2 dispatched to Factory Lead"
+    },
+    {
+      "at": "2026-12-21T08:15+01:00",
+      "event": "Lead dispatched Stage 2 build to Builder (7-chunk checklist)"
+    },
+    {
+      "at": "2026-12-21T08:29+01:00",
+      "event": "Stage 2 commits 51b5bbf and f3e64ff landed; seats then silent-reasoning"
+    },
+    {
+      "at": "2026-12-21T09:26+01:00",
+      "event": "Minimal nudge to Builder (commit chunk, post progress)"
+    },
+    {
+      "at": "2026-12-21T10:17+01:00",
+      "event": "Recovery message to Lead"
+    },
+    {
+      "at": "2026-12-21T11:02+01:00",
+      "event": "Stuck Builder turn interrupted; resume dispatch 11:03"
+    },
+    {
+      "at": "2026-12-21T12:07+01:00",
+      "event": "Silent Lead and Builder turns interrupted; single-task Checker dispatch 12:11 (run stage-2 tests, commit WIP if green)"
+    },
+    {
+      "at": "2026-12-21T12:41+01:00",
+      "event": "Stage 2 WIP checkpoint commit 8809947; stage-2 tests 75 passed verified on run PC. Stage 2 NOT closed PASS. Stages 3-4 not dispatched."
+    }
+  ],
+  "stage_reached": "Stage 1 complete (PASS); Stage 2 partial (tests green, no Checker verdict); Stages 3-4 not dispatched"
+}

@@ -1,75 +1,61 @@
 # Factory design
 
-A dark factory for the Starfield Labs × BAND hackathon: three coding-agent
-seats in one BAND room that plan, build and check each other's work with no
-human steering during a run, entirely on small/free models.
+## Claim
 
-## The problem with agent teams
+LLM proposes, harness disposes. A stage is done when evidence says so —
+tests rerun by a seat that did not write the code, a clean container run
+with `--network none`, a verdict computed from that evidence — not when a
+model says it looks finished.
 
-Most multi-agent demos fail the same way: an LLM judge declares PASS because
-the output *looks* finished. Nothing was run, nothing was probed, and the
-first hidden test finds the crash. This factory is built around removing
-opinion from every step where a program can decide instead.
+## The failure we designed against
 
-**LLM proposes, harness disposes.**
+An LLM judge declaring PASS because the output looks complete: nothing run,
+nothing probed, the builder grading its own homework. Every rule below
+exists to make PASS expensive to fake and cheap to verify.
 
 ## Seats
 
-| Seat (BAND name) | Mandate | Role |
-| --- | --- | --- |
-| Architect Lead | `mandates/planner.md` | Contract-first plan: resources, fields, endpoints, "done" per stage |
-| Code Author | `mandates/builder.md` | Implements one stage, hands over with evidence |
-| Code Reviewer | `mandates/checker.md` | Independent verification; verdict computed by the harness |
+Three Band Desktop seats (OpenCode, default model), mandates in `mandates/`:
 
-Routing between seats is deterministic (@mention handoffs with stage state),
-not model-chosen. Duplicate or out-of-stage turns get a short acknowledgement
-instead of derailing the run, and replayed messages after a restart are
-deduplicated.
+| Seat | Owns | Never does |
+|---|---|---|
+| Factory Lead | Stage plan, dispatch, closing summary | Write code; check results |
+| Factory Builder | Implementing one scoped stage, running its tests, committing | Decide scope; mark its own work checked |
+| Factory Checker | Independent verification: rerun tests, read diff, probe spec section by section | Fix code; trust the Builder's summary |
+
+Handoffs are single @mention messages naming the stage, expected result,
+shared repo, exact committed revision, and the test that must pass. A
+handoff is not complete until the receiving seat is mentioned by handle.
+A stage is not closed on the Builder's word alone.
 
 ## Deterministic equipment
 
-- **Harness** — writes the builder's files to a workspace, runs pytest and a
-  smoke check, and returns exact failure evidence. The builder gets up to
-  three self-repair attempts, changing approach on later attempts.
-- **Codegen floor** — if the model fails the harness plus repairs, a
-  deterministic generator turns the contract (named resources/fields) into a
-  stdlib-only CRUD service with validation, 404s, health and search
-  endpoints. Zero model calls; the run still delivers.
-- **Computed checker** — PASS requires all of: pytest green, smoke green,
-  adversarial probe, contract probe of every named endpoint, fuzzing of every
-  write endpoint with edge payloads (any 500 or crash fails), and the service
-  building/running in a clean container with `--network none`.
-- **Adaptive splitting** — repeated checker failure escalates to the planner
-  with an instruction to halve the stage rather than retry the same shape.
-- **Contract checklist** — the job text is parsed into named endpoints, error codes and sections; the planner attaches it to the handoff and the checker reports any named behaviour no test or probe exercised.
-- **Generic probes** — black-box checks for properties stateful specs keep requiring: 50 concurrent requests inside a 1-second budget, state surviving a hard kill and restart, repeated requests replaying under a retry key (and key reuse with a different request conflicting), unknown callers refused, malformed or over-specified bodies rejected. A rehearsal on an invented service caught the default listen backlog stalling concurrent bursts; the scaffold and code generator now use a deep backlog, threaded serving, and WAL with full sync.
-- **Evidence bundle** — every run emits `EVIDENCE.md`: the job, harness
-  evidence, cost ledger, delivered files.
-- **Cost ledger** — appended to every seat reply, so a finished run states
-  what it cost and on which models.
-
-## Models
-
-Small by design, pooled for resilience: Gemini Flash-Lite primary, with Groq
-(gpt-oss-120b), SambaNova, OpenRouter and OpenCode free models as fallbacks,
-and the codegen floor beneath all of them. Provider rate limits route around
-instead of stopping the run. Rehearsals of full planner → builder → checker →
-DONE runs have completed in seconds for fractions of a cent, which makes
-iterate-and-rerun inside the build week practical.
-
-## Rehearsed, not hoped
-
-The factory was rehearsed on invented tasks before kick-off (notes service,
-bookmarks service, Fibonacci) — never on the actual task. Rehearsals caught
-and fixed: invented frameworks, partial-layer planning, format-based checker
-fails, BLOCKED replies, a hanging container check, and a fuzz crash on
-non-dict JSON bodies (now rejected in both scaffold and generated code).
+- pytest suites shipped inside each stage (`stage-*/tests/`), rerun by the
+  Checker, not quoted from the Builder.
+- Clean-container verification: `docker run --network none`, in-container
+  `/health` probe (Stage 1 Checker evidence: 200).
+- Spec-coverage probing: behaviours with no test or probe are reported as
+  coverage gaps, not passed over in silence.
+- Exact-revision handoffs: the Checker verifies the committed revision named
+  in the handoff, so verified code and shipped code are the same code.
+- Cost ledger: `usage.json` (this run: $0.00 recorded, token usage not
+  exposed by the harness — stated, not estimated).
 
 ## Rules kept
 
-- Mandates generic, linted by `check_mandate.py` (0 findings); task detail
-  only ever lives in the job message.
-- No seat checks its own work; the checker verdict is computed.
-- Offline clean-container gate before any PASS.
-- Secrets via environment only; nothing credential-shaped in the repo.
-- Runs are hands-off once posted; factory improvements happen between runs.
+- Mandates are generic; all task detail lived in the per-stage human dispatch.
+- Stages in order; a later stage's material is not handed over before the
+  current stage is final; a finished stage is not changed once the next starts.
+- Secrets via environment only; none in this repo (secret-scanned at pack time).
+- Hands-off after dispatch — with the honest exceptions in the README:
+  minimal progress nudges and interrupting stuck seat turns during Stage 1/2
+  silent-reasoning stalls. No spec steering was sent in any intervention.
+
+## Known weakness (observed, not hypothetical)
+
+Long silent-reasoning turns: seats consumed CPU for 45–165 minutes with no
+room post, no commit, and no file write, in both stages. Recovery required
+human nudges and process interrupts. Next iteration: enforced commit-and-post
+heartbeat per small chunk, plus a no-output watchdog that interrupts a turn
+automatically. Stage 2's code and tests survived this (75 passed); its
+Checker verdict did not happen in time, so Stage 2 is reported partial.

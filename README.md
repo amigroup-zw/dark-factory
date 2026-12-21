@@ -1,96 +1,88 @@
-# Dark Factory — a factory that checks its own work
+# LLM proposes, harness disposes: a factory that proves its work
 
-Three coding-agent seats in one BAND room — **Architect Lead** (planner),
-**Code Author** (builder), **Code Reviewer** (checker) — that plan, build and
-verify a service end to end on small, free-tier models, with no human steering
-during a run.
+Dark Factory submission — **honest partial**. Stage 1 is complete and passed.
+Stage 2 is built and its tests pass, but it was **not** closed with a Checker
+PASS. Stages 3 and 4 were not dispatched. We report that plainly rather than
+dressing a partial run up as a finished one.
 
-The design bet: **the LLM proposes, the harness disposes.** Models write code;
-deterministic code decides whether it is done.
+## Stage reached
 
-## How a run flows
+| Stage | Status | Evidence |
+|---|---|---|
+| Stage 1 | **Complete — PASS** (closed by Factory Lead, Mon 21 Dec 2026 02:48 CET, final commit `b4f4fc3`) | 63 pytest passed; Checker ran the container with `docker run --network none` and got `/health` 200 in-container; a defect was found, fixed, and re-verified before PASS |
+| Stage 2 | **Partial — not closed PASS** (dispatched Mon 21 Dec 08:11 CET; commits `51b5bbf`, `f3e64ff`, WIP recovery checkpoint `8809947`) | 75 pytest passed (verified on the run PC 12:41 CET and re-verified locally when this pack was assembled); no Checker verdict / docker evidence was posted before the pack cut-off |
+| Stages 3–4 | **Not dispatched** | — |
 
-1. A job is posted in the BAND room mentioning the planner.
-2. The planner writes a contract-first plan: one stage, named resources,
-   fields, endpoints, and what "done" means.
-3. The builder implements the stage. A deterministic harness writes the
-   files, runs the tests and a smoke check, and feeds exact failure evidence
-   back for up to three self-repair attempts.
-4. If the model still cannot land it, a deterministic contract-to-service
-   code generator produces a working stdlib-only service (http.server +
-   sqlite3) from the contract — zero model calls. The factory almost cannot
-   stall.
-5. The checker does not opine. Its PASS is computed: pytest, smoke checks,
-   an adversarial probe, a contract probe of every named endpoint, fuzzing
-   of every write endpoint with edge payloads (any 500 = FAIL), and an
-   offline clean-container gate (`--network none`), a 50-way concurrency/latency probe, and coverage gaps: behaviours named in the job that no test or probe exercised.
-6. A failed stage loops back with findings (capped, then escalated to the
-   planner to split the stage). Only a computed PASS closes the job.
-7. Every seat reply carries a running cost ledger, and each run emits an
-   `EVIDENCE.md` bundle: job, harness evidence, costs, delivered files.
+## The factory
 
-## Models: small and pooled
+Three Band Desktop seats, each running OpenCode (default model), with
+seat-named generic mandates in [`mandates/`](mandates/):
 
-No frontier model anywhere. The brain pools free/small providers so no single
-rate limit can kill a run:
+- **Factory Lead** — plans, splits the job into stages, dispatches, closes.
+  Writes no code, checks nothing itself.
+- **Factory Builder** — implements one stage at a time, runs its tests,
+  hands over with the exact committed revision. Never marks its own work checked.
+- **Factory Checker** — independently reruns tests, reads the diff, probes
+  the specification section by section. Verdict is computed from evidence it
+  gathered itself — PASS/FAIL is the first line, evidence underneath.
 
-- Primary: Gemini Flash-Lite
-- Fallbacks: Groq (gpt-oss-120b), SambaNova, OpenRouter, OpenCode free models
-- Floor: the deterministic code generator (no model at all)
+No seat checks its own work. Task detail lives only in the human dispatch
+message for each stage; the mandates are generic and contain no task content.
 
-A rehearsal run (planner → builder → checker → DONE, tests passing) completed
-in ~16 seconds for roughly $0.0003. Cheap runs are a feature: the factory can
-be run, measured and improved repeatedly inside the build week.
+## What actually happened (including the bad parts)
 
-## Rules the factory keeps
+- Sun 20 Dec 15:22 CET: fresh BAND room (exactly the three seats), fresh
+  result repo, OBS recording started before dispatch. Stage 1 dispatched
+  15:28 CET.
+- Stage 1 Builder then went silent-reasoning for hours (no room message after
+  15:42, one commit `6a05c4c`). One minimal human nudge was sent at 18:44 CET
+  ("continue and commit and post your current progress") — no spec steering.
+  Stage 1 then completed overnight and passed (above). The Checker caught a
+  defect, it was fixed and re-verified — that catch is the design working.
+- Stage 2 dispatched Mon 08:11 CET. Lead dispatched to Builder 08:15;
+  commits `51b5bbf` and `f3e64ff` landed by ~08:29. Then the same failure:
+  silent-reasoning stalls across seats — no room message after 08:15 despite
+  a 09:26 nudge, a 10:17 recovery message to the Lead, interrupting the stuck
+  Builder turn (~11:02) and a resume dispatch (11:03), interrupting Lead and
+  Builder turns again at 12:07, and a single-task dispatch to the Checker at
+  12:11. The WIP was checkpoint-committed as `8809947` and its 75 tests pass,
+  but no seat posted a Stage 2 verdict. We chose to pack honestly at the
+  cut-off instead of claiming a PASS nobody computed.
 
-- **Mandates stay generic.** Task detail lives in the job message, never in a
-  seat mandate. `check_mandate.py` lints mandates for task-specific detail.
-- **No seat marks its own work as checked.** The checker re-runs everything
-  independently, and its verdict is computed, not sampled.
-- **Every handover carries evidence:** files changed, commands run, test
-  output, cost so far.
-- **Offline by construction.** Services are stdlib-first and must build and
-  run from a clean container with no outbound network — tested before any
-  PASS, not assumed.
-- **No secrets in the repo.** Keys come from environment variables only.
+Lesson we take from this run: the checker design caught a real defect in
+Stage 1, but long silent-reasoning turns with no intermediate commits or room
+posts are the factory's weak point. The fix we would make next is enforced
+small chunks with a commit-and-post heartbeat per chunk, and a watchdog that
+interrupts a seat turn after a fixed no-output budget instead of a human
+noticing hours later.
+
+## Cost
+
+**$0.00 metered cost recorded.** All three seats ran OpenCode's default model
+on Band Desktop; no per-token usage figures were exposed to us, so token
+usage is **unknown** and we do not invent a number. See
+[`usage.json`](usage.json).
 
 ## Run it
 
-```bash
-uv venv .venv --python 3.12
-uv pip install --python .venv/bin/python -r requirements.txt
-cp agent_config.example.yaml agent_config.yaml   # fill in BAND IDs/keys
-export GEMINI_API_KEY=...                        # optional fallbacks: GROQ_API_KEY, SAMBANOVA_API_KEY, OPENROUTER_API_KEY
-.venv/bin/python seats.py planner &
-.venv/bin/python seats.py builder &
-.venv/bin/python seats.py checker &
-```
-
-Then post a job in the BAND room mentioning the planner seat.
-
-## Checks
+Each stage is a self-contained FastAPI service:
 
 ```bash
-python3 check_mandate.py mandates/*.md   # mandates stay generic
-python3 -m pytest tests/                 # routing, verdicts, cost ledger
-scripts/offline_check.sh                 # clean container, no network
+cd stage-1        # or stage-2
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+pytest -q         # stage-1: 63 passed · stage-2: 75 passed
+docker build -t exposure-stage1 .
+docker run --rm -p 8080:8080 -e PORT=8080 -v exposure-data:/data --network none exposure-stage1
 ```
 
-## Layout
+See `stage-1/RUN.md` / `stage-2/RUN.md` for details.
 
-| File | What it does |
-| --- | --- |
-| `seats.py` | The three BAND seats, @mention handoffs, deterministic routing |
-| `brain.py` | Pooled small-model brain with provider fallback |
-| `harness.py` | Writes builder files, runs pytest/smoke, self-repair loop |
-| `codegen.py` | Deterministic contract-to-service generator (zero-LLM floor) |
-| `factory_core.py` | Routing, verdicts, cost ledger |
-| `contract.py` | Spec-to-checklist extraction; coverage-gap reporting |
-| `probes.py` | Generic black-box probes: concurrency/latency, hard-kill persistence, request replay, caller refusal, strict validation |
-| `evidence_bundle.py` | Builds the per-run `EVIDENCE.md` |
-| `check_mandate.py` | Lints mandates for task-specific detail |
-| `mandates/` | Generic standing instruction per seat |
-| `scaffolds/` | Stdlib-only service scaffold for offline builds |
+## Contents
 
-See `FACTORY.md` for the design rationale.
+- `FACTORY.md` — factory design and rules
+- `mandates/` — the three seat mandates (generic; no task detail)
+- `room.json` — room/seat configuration and run timeline
+- `usage.json` — cost ledger (honest: $0.00 recorded, usage unknown)
+- `stage-1/` — complete, PASS
+- `stage-2/` — partial, tests green, not closed PASS
