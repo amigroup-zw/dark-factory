@@ -59,3 +59,8 @@ human nudges and process interrupts. Next iteration: enforced commit-and-post
 heartbeat per small chunk, plus a no-output watchdog that interrupts a turn
 automatically. Stage 2's code and tests survived this (75 passed); its
 Checker verdict did not happen in time, so Stage 2 is reported partial.
+The extra-day close-out attempt ended the same way and then harder: the
+Lead turn stalled silent again, and the Checker turn terminated on
+OpenCode's free usage limit (23:24 CET, 21 Dec) with no verdict posted.
+A factory on a free tier needs a usage budget per seat and a fallback
+model/provider, or the checker seat can simply stop existing mid-verdict.

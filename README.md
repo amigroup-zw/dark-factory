@@ -48,6 +48,19 @@ message for each stage; the mandates are generic and contain no task content.
   12:11. The WIP was checkpoint-committed as `8809947` and its 75 tests pass,
   but no seat posted a Stage 2 verdict. We chose to pack honestly at the
   cut-off instead of claiming a PASS nobody computed.
+- Extra day (deadline moved to Tue 22 Dec 18:00 CET): `room.json` was
+  replaced with the real full BAND session export, unchanged (exported
+  Mon 21 Dec 16:06 CET, 1,701 messages). A Stage 2 close-out was dispatched
+  to the Lead at 16:18 CET; that turn went silent for 102 minutes and was
+  interrupted. The verdict task was dispatched directly to the Checker at
+  18:01 CET; the Checker turn errored at 23:24 CET with OpenCode's free
+  usage limit reached, posting no verdict. No seat was running after that,
+  Stage 3 was never dispatched, and Stage 2 remains partial — the outcome
+  above did not change. A final transcript re-export was attempted on
+  Tue 22 Dec, but Band Desktop produced no dialog or file, so `room.json`
+  remains the 21 Dec full export unchanged; it therefore does not contain
+  the two extra-day dispatch messages or the Checker's limit error, which
+  are disclosed here instead of being edited into the export.
 
 Lesson we take from this run: the checker design caught a real defect in
 Stage 1, but long silent-reasoning turns with no intermediate commits or room
@@ -82,7 +95,8 @@ See `stage-1/RUN.md` / `stage-2/RUN.md` for details.
 
 - `FACTORY.md` — factory design and rules
 - `mandates/` — the three seat mandates (generic; no task detail)
-- `room.json` — room/seat configuration and run timeline
+- `room.json` — full BAND session export, unchanged (21 Dec 16:06 CET; see
+  extra-day note above)
 - `usage.json` — cost ledger (honest: $0.00 recorded, usage unknown)
 - `stage-1/` — complete, PASS
 - `stage-2/` — partial, tests green, not closed PASS
